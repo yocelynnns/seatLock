@@ -1,0 +1,67 @@
+// connect to your DB
+psql -h localhost -p 5433 -U seatlock_user -d seatlock
+
+// see tables
+\dt
+
+// check latest bookings
+SELECT booking_id, status, total_amount, paid_at
+FROM booking
+ORDER BY booking_id DESC
+LIMIT 10;
+
+// check total revenue manually
+SELECT SUM(total_amount)
+FROM booking
+WHERE status='PAID';
+
+// check per-event stats (same as your API)
+SELECT
+  event_id,
+  COUNT(*) FILTER (WHERE status='PAID') AS paid_bookings,
+  SUM(total_amount) FILTER (WHERE status='PAID') AS revenue
+FROM booking
+GROUP BY event_id;
+
+
+// Pick a query worth indexing
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM booking
+WHERE user_id = 1
+  AND status = 'PAID'
+  AND created_at BETWEEN '2025-01-01' AND '2025-12-31'
+ORDER BY created_at DESC
+LIMIT 50;
+
+// "BEFORE” test (force no indexes)
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM booking
+WHERE user_id = 1
+  AND status = 'PAID'
+  AND created_at BETWEEN '2025-01-01' AND '2025-12-31'
+ORDER BY created_at DESC
+LIMIT 50;
+
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+
+
+// Create the “AFTER” index (best for this query)
+CREATE INDEX IF NOT EXISTS idx_booking_user_status_created
+ON booking (user_id, status, created_at DESC);
+
+// “AFTER” test (normal planner)
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM booking
+WHERE user_id = 1
+  AND status = 'PAID'
+  AND created_at BETWEEN '2025-01-01' AND '2025-12-31'
+ORDER BY created_at DESC
+LIMIT 50;
+
